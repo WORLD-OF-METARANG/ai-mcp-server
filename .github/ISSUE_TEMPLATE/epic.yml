@@ -1,0 +1,26 @@
+name: 🏛️ Epic (Parent Issue)
+description: Define a major milestone or multi-module initiative (Bilingual EN/FA)
+title: "[EPIC] "
+labels: ["epic", "mcp"]
+body:
+  - type: textarea
+    id: en_spec
+    attributes:
+      label: 🇬🇧 English Specification
+      description: Overview, technical specifications, and linked sub-issues.
+    validations:
+      required: true
+  - type: textarea
+    id: fa_spec
+    attributes:
+      label: 🇮🇷 مشخصات فارسی
+      description: شرح کلی، مشخصات فنی و معیارهای پذیرش نهایی.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Global Acceptance Criteria
+      description: Definition of Done (DoD) for closing this Epic.
+    validations:
+      required: true

@@ -1,0 +1,24 @@
+{
+  "ecosystem": "Metaverse Rang (MetaRang)",
+  "tokens": {
+    "PSC": {
+      "name": "Paradise Supply Chain",
+      "totalSupply": 20000000,
+      "role": "Governance & Core Ecosystem Token"
+    },
+    "PSD": {
+      "name": "Paradise Supply Dollar",
+      "totalSupply": 2000000000,
+      "role": "Ecosystem Utility & Internal Economy"
+    }
+  },
+  "citizenshipLevels": {
+    "totalLevels": 13,
+    "range": "Level 1 to Level 13"
+  },
+  "officialLinks": {
+    "portal": "https://metarang.com",
+    "world": "https://world.metarang.com",
+    "github": "https://github.com/iranpsc"
+  }
+}

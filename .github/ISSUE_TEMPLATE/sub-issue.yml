@@ -1,0 +1,39 @@
+name: 🧩 Sub-Issue (Modular Task)
+description: Create a specialized, independently testable task linked to an Epic
+title: "[MCP-X] "
+labels: ["sub-issue", "mcp"]
+body:
+  - type: dropdown
+    id: module
+    attributes:
+      label: Target Module
+      options:
+        - Core Server & DevOps
+        - Auth (Time Tunnel) & Security
+        - MCP Tools (Web / FAQ / API)
+        - MCP Tools (Map / 3D / GitHub / Tokenomics)
+        - MCP Resources & Prompts
+        - QA & CI/CD
+    validations:
+      required: true
+  - type: input
+    id: parent_epic
+    attributes:
+      label: Parent Epic Issue
+      placeholder: "#1"
+    validations:
+      required: true
+  - type: textarea
+    id: en_scope
+    attributes:
+      label: 🇬🇧 Scope & Tasks (English)
+      description: Detailed technical tasks and acceptance criteria.
+    validations:
+      required: true
+  - type: textarea
+    id: fa_scope
+    attributes:
+      label: 🇮🇷 شرح وظیفه و معیار تست (فارسی)
+      description: جزئیات پیاده‌سازی و معیار تحویل مستقل.
+    validations:
+      required: true
