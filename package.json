@@ -7,7 +7,7 @@
   "license": "AGPL-3.0-only",
   "repository": {
     "type": "git",
-    "url": "https://github.com/iranpsc/Metaverse-Rang-MCP.git"
+    "url": "https://github.com/WORLD-OF-METARANG/ai-mcp-server.git"
   },
   "scripts": {
     "dev": "tsx watch src/index.ts",
