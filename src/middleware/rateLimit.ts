@@ -1,13 +1,39 @@
-import rateLimit from "express-rate-limit";
-import { config } from "../core/config.js";
+const windowCounters = new Map<string, { count: number; resetAt: number }>();
 
-export const mcpRateLimiter = rateLimit({
-  windowMs: config.RATE_LIMIT_WINDOW_MS,
-  max: config.RATE_LIMIT_MAX,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: {
-    error: "Too Many Requests",
-    message: "Rate limit exceeded (60 requests per minute). Please retry later.",
-  },
-});
+export interface RateLimitVerdict {
+  allowed: boolean;
+  remaining: number;
+  resetAtUnixMs: number;
+}
+
+export function evaluateEdgeRateLimit(
+  request: Request,
+  plane: "public" | "dev",
+  maxPerMinute: number
+): RateLimitVerdict {
+  const clientIp =
+    request.headers.get("CF-Connecting-IP") ??
+    request.headers.get("X-Forwarded-For")?.split(",")[0]?.trim() ??
+    "anonymous-edge";
+  const bucketKey = `${plane}:${clientIp}`;
+  const now = Date.now();
+  const windowMs = 60_000;
+
+  const existing = windowCounters.get(bucketKey);
+  if (!existing || existing.resetAt <= now) {
+    const resetAt = now + windowMs;
+    windowCounters.set(bucketKey, { count: 1, resetAt });
+    return { allowed: true, remaining: Math.max(0, maxPerMinute - 1), resetAtUnixMs: resetAt };
+  }
+
+  existing.count += 1;
+  if (existing.count > maxPerMinute) {
+    return { allowed: false, remaining: 0, resetAtUnixMs: existing.resetAt };
+  }
+
+  return {
+    allowed: true,
+    remaining: Math.max(0, maxPerMinute - existing.count),
+    resetAtUnixMs: existing.resetAt,
+  };
+}

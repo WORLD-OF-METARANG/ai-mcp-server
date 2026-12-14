@@ -1,46 +1,226 @@
-import express from "express";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import { mcpRateLimiter } from "../middleware/rateLimit.js";
-import { timeTunnelAuthMiddleware } from "../middleware/auth.js";
-import { registerAllTools } from "../tools/index.js";
-import { registerAllResources } from "../resources/index.js";
-import { registerAllPrompts } from "../prompts/index.js";
+import { resolveConfig } from "./config.js";
+import { verifyEdgeCaller, type CallerContext } from "../middleware/auth.js";
+import { evaluateEdgeRateLimit } from "../middleware/rateLimit.js";
+import { PUBLIC_PROMPTS, getMcpPrompt } from "../prompts/index.js";
+import { PUBLIC_RESOURCES, readMcpResource } from "../resources/index.js";
+import {
+  DEV_MCP_TOOLS,
+  PUBLIC_MCP_TOOLS,
+  executeDevTool,
+  executePublicTool,
+} from "../tools/index.js";
+import type { Env, JsonRpcRequest, JsonRpcResponse } from "../types/env.js";
 
-export function createMcpInstance(): McpServer {
-  const server = new McpServer({
-    name: "metaverse-rang-mcp",
-    version: "1.0.0",
+const CORS_HEADERS: Record<string, string> = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type, Authorization, Accept, Mcp-Session-Id, X-MetaRang-Citizen-ID",
+};
+
+function jsonResponse(body: unknown, status = 200, extraHeaders: Record<string, string> = {}): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      ...CORS_HEADERS,
+      ...extraHeaders,
+    },
   });
-
-  registerAllTools(server);
-  registerAllResources(server);
-  registerAllPrompts(server);
-
-  return server;
 }
 
-export function createApp() {
-  const app = express();
-  app.use(express.json());
+async function dispatchJsonRpc(
+  rpc: JsonRpcRequest,
+  plane: "public" | "dev",
+  env: Env,
+  caller: CallerContext
+): Promise<JsonRpcResponse | null> {
+  const id = rpc.id ?? null;
 
-  app.get("/health", (_req, res) => {
-    res.status(200).json({
-      status: "ok",
-      service: "metaverse-rang-mcp",
-      version: "1.0.0",
-      mode: "read-only",
-    });
-  });
+  if (rpc.id === undefined && rpc.method.startsWith("notifications/")) {
+    return null;
+  }
 
-  app.post("/mcp", mcpRateLimiter, timeTunnelAuthMiddleware, async (req, res) => {
-    const server = createMcpInstance();
-    const transport = new StreamableHTTPServerTransport({
-      sessionIdGenerator: undefined,
-    });
-    await server.connect(transport);
-    await transport.handleRequest(req, res, req.body);
-  });
+  try {
+    switch (rpc.method) {
+      case "initialize":
+        return {
+          jsonrpc: "2.0",
+          id,
+          result: {
+            protocolVersion: "2025-03-26",
+            capabilities: {
+              tools: { listChanged: false },
+              resources: { listChanged: false },
+              prompts: { listChanged: false },
+            },
+            serverInfo: {
+              name: plane === "dev" ? "metaverse-rang-mcp-dev" : "metaverse-rang-mcp",
+              version: resolveConfig(env).serviceVersion,
+            },
+          },
+        };
 
-  return app;
+      case "ping":
+        return { jsonrpc: "2.0", id, result: {} };
+
+      case "tools/list":
+        return {
+          jsonrpc: "2.0",
+          id,
+          result: {
+            tools: plane === "dev" ? [...PUBLIC_MCP_TOOLS, ...DEV_MCP_TOOLS] : PUBLIC_MCP_TOOLS,
+          },
+        };
+
+      case "tools/call": {
+        const params = (rpc.params ?? {}) as { name?: string; arguments?: Record<string, unknown> };
+        const toolName = String(params.name ?? "");
+        const toolArgs = (params.arguments ?? {}) as Record<string, unknown>;
+
+        if (plane === "public" && DEV_MCP_TOOLS.some((t) => t.name === toolName)) {
+          return {
+            jsonrpc: "2.0",
+            id,
+            error: {
+              code: -32601,
+              message: `Tool '${toolName}' is restricted to the internal engineering endpoint (/mcp/dev).`,
+            },
+          };
+        }
+
+        const isPublicTool = PUBLIC_MCP_TOOLS.some((t) => t.name === toolName);
+        const result = isPublicTool
+          ? await executePublicTool(toolName, toolArgs, env)
+          : await executeDevTool(toolName, toolArgs, env, caller);
+
+        return { jsonrpc: "2.0", id, result };
+      }
+
+      case "resources/list":
+        return { jsonrpc: "2.0", id, result: { resources: PUBLIC_RESOURCES } };
+
+      case "resources/read": {
+        const uri = String((rpc.params ?? {}).uri ?? "");
+        return { jsonrpc: "2.0", id, result: readMcpResource(uri) };
+      }
+
+      case "prompts/list":
+        return { jsonrpc: "2.0", id, result: { prompts: PUBLIC_PROMPTS } };
+
+      case "prompts/get": {
+        const name = String((rpc.params ?? {}).name ?? "");
+        return { jsonrpc: "2.0", id, result: getMcpPrompt(name) };
+      }
+
+      default:
+        return {
+          jsonrpc: "2.0",
+          id,
+          error: { code: -32601, message: `Method not found: ${rpc.method}` },
+        };
+    }
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Internal MCP execution error";
+    return {
+      jsonrpc: "2.0",
+      id,
+      error: { code: -32603, message },
+    };
+  }
+}
+
+export async function handleEdgeRequest(request: Request, env: Env = {}): Promise<Response> {
+  const cfg = resolveConfig(env);
+  const url = new URL(request.url);
+  const pathname = url.pathname.replace(/\/+$/, "") || "/";
+
+  if (request.method === "OPTIONS") {
+    return new Response(null, { status: 204, headers: CORS_HEADERS });
+  }
+
+  if (request.method === "GET" && (pathname === "/health" || pathname === "/")) {
+    return jsonResponse(
+      {
+        status: "ok",
+        service: "metaverse-rang-mcp",
+        version: cfg.serviceVersion,
+        runtime: "cloudflare-workers-edge",
+        organization: cfg.organization,
+        endpoints: {
+          public: "/mcp",
+          engineering: "/mcp/dev",
+        },
+        mode: "dual-endpoint-hyperscale",
+      },
+      200,
+      { "Cache-Control": "public, max-age=30" }
+    );
+  }
+
+  if (pathname === "/mcp" || pathname === "/mcp/dev") {
+    const plane: "public" | "dev" = pathname === "/mcp/dev" ? "dev" : "public";
+
+    if (request.method === "GET") {
+      return jsonResponse({
+        endpoint: pathname,
+        plane,
+        transport: "MCP Streamable HTTP (JSON-RPC 2.0 POST)",
+        toolsCount: plane === "dev" ? PUBLIC_MCP_TOOLS.length + DEV_MCP_TOOLS.length : PUBLIC_MCP_TOOLS.length,
+      });
+    }
+
+    if (request.method !== "POST") {
+      return jsonResponse({ error: "Method Not Allowed; use POST with JSON-RPC 2.0 payload" }, 405);
+    }
+
+    const limitMax = plane === "dev" ? cfg.devRateLimitPerMin : cfg.publicRateLimitPerMin;
+    const rl = evaluateEdgeRateLimit(request, plane, limitMax);
+    if (!rl.allowed) {
+      return jsonResponse(
+        { error: "Rate limit exceeded" },
+        429,
+        { "Retry-After": "60", "X-RateLimit-Remaining": "0" }
+      );
+    }
+
+    const auth = await verifyEdgeCaller(request, env, plane);
+    if (!auth.authorized) {
+      return jsonResponse({ error: auth.reason ?? "Unauthorized" }, auth.status);
+    }
+
+    let payload: unknown;
+    try {
+      payload = await request.json();
+    } catch {
+      return jsonResponse(
+        { jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error: invalid JSON" } },
+        400
+      );
+    }
+
+    const rateHeaders = {
+      "X-RateLimit-Remaining": String(rl.remaining),
+      "X-MCP-Plane": plane,
+    };
+
+    if (Array.isArray(payload)) {
+      const responses = (
+        await Promise.all(
+          payload.map((item) => dispatchJsonRpc(item as JsonRpcRequest, plane, env, auth.caller))
+        )
+      ).filter((r): r is JsonRpcResponse => r !== null);
+      if (responses.length === 0) {
+        return new Response(null, { status: 202, headers: { ...CORS_HEADERS, ...rateHeaders } });
+      }
+      return jsonResponse(responses, 200, rateHeaders);
+    }
+
+    const singleResp = await dispatchJsonRpc(payload as JsonRpcRequest, plane, env, auth.caller);
+    if (singleResp === null) {
+      return new Response(null, { status: 202, headers: { ...CORS_HEADERS, ...rateHeaders } });
+    }
+    return jsonResponse(singleResp, 200, rateHeaders);
+  }
+
+  return jsonResponse({ error: "Not Found", availableEndpoints: ["/health", "/mcp", "/mcp/dev"] }, 404);
 }

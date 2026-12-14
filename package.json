@@ -1,36 +1,26 @@
 {
   "name": "metaverse-rang-mcp",
-  "version": "1.0.0",
-  "description": "Official Remote MCP Server for Metaverse Rang (MetaRang) Ecosystem",
+  "version": "2.0.0",
+  "description": "Zero-Dependency Hyperscale Cloudflare Edge MCP Gateway for WORLD-OF-METARANG (/mcp public 100M+ scale & /mcp/dev engineering federation)",
   "type": "module",
-  "main": "dist/index.js",
+  "main": "./dist/index.js",
   "license": "AGPL-3.0-only",
   "repository": {
     "type": "git",
     "url": "https://github.com/WORLD-OF-METARANG/ai-mcp-server.git"
   },
   "scripts": {
-    "dev": "tsx watch src/index.ts",
-    "build": "tsc",
-    "start": "node dist/index.js",
+    "dev": "npx wrangler@4 dev",
+    "deploy": "npx wrangler@4 deploy",
+    "lint": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run",
-    "test:watch": "vitest",
-    "lint": "eslint src tests"
-  },
-  "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.12.0",
-    "express": "^5.1.0",
-    "express-rate-limit": "^7.5.0",
-    "zod": "^3.24.2"
+    "build": "tsc -p tsconfig.json && node scripts/copy-data.mjs",
+    "pretest": "npm run build",
+    "test": "node --test tests/health.test.mjs"
   },
   "devDependencies": {
-    "@types/express": "^5.0.1",
-    "@types/node": "^22.14.0",
-    "eslint": "^9.24.0",
-    "tsx": "^4.19.3",
-    "typescript": "^5.8.2",
-    "vitest": "^3.1.1"
+    "@cloudflare/workers-types": "^4.20250214.0",
+    "typescript": "^5.8.2"
   },
   "engines": {
     "node": ">=22.0.0"

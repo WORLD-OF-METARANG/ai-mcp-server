@@ -1,0 +1,140 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import worker from "../dist/index.js";
+
+test("GET /health returns 200 ok with dual-endpoint Cloudflare Edge metadata", async () => {
+  const req = new Request("https://mcp.metarang.com/health", { method: "GET" });
+  const res = await worker.fetch(req, {});
+  assert.equal(res.status, 200);
+
+  const body = await res.json();
+  assert.equal(body.status, "ok");
+  assert.equal(body.service, "metaverse-rang-mcp");
+  assert.equal(body.organization, "WORLD-OF-METARANG");
+  assert.deepEqual(body.endpoints, { public: "/mcp", engineering: "/mcp/dev" });
+});
+
+test("POST /mcp serves public 100M+ citizen tools with edge caching and blocks /mcp/dev tools", async () => {
+  const listRes = await worker.fetch(
+    new Request("https://mcp.metarang.com/mcp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+    }),
+    {}
+  );
+  assert.equal(listRes.status, 200);
+  const listJson = await listRes.json();
+  const toolNames = listJson.result.tools.map((t) => t.name);
+  assert.ok(toolNames.includes("get_tokenomics_info"));
+  assert.ok(toolNames.includes("query_spatial_map"));
+  assert.ok(!toolNames.includes("dev_get_blast_radius"));
+
+  const callPayload = {
+    jsonrpc: "2.0",
+    id: 2,
+    method: "tools/call",
+    params: { name: "get_tokenomics_info", arguments: { section: "PSC" } },
+  };
+  const firstCall = await worker.fetch(
+    new Request("https://mcp.metarang.com/mcp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(callPayload),
+    }),
+    {}
+  );
+  assert.equal(firstCall.status, 200);
+
+  const secondCall = await worker.fetch(
+    new Request("https://mcp.metarang.com/mcp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(callPayload),
+    }),
+    {}
+  );
+  const secondJson = await secondCall.json();
+  assert.equal(secondJson.result._meta.cacheHit, true);
+
+  const forbiddenRes = await worker.fetch(
+    new Request("https://mcp.metarang.com/mcp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 3,
+        method: "tools/call",
+        params: { name: "dev_get_blast_radius", arguments: { repo: "shared-contracts", symbol_or_file: "auth.proto" } },
+      }),
+    }),
+    {}
+  );
+  const forbiddenJson = await forbiddenRes.json();
+  assert.equal(forbiddenJson.error.code, -32601);
+});
+
+test("POST /mcp/dev enforces MCP_DEV_TOKEN and invokes private CodeGraphRPC Service Binding", async () => {
+  const mockCodeGraph = {
+    fetch: async () => new Response("ok"),
+    async getBlastRadius(repo, symbolOrFile) {
+      return {
+        seed: `${repo}:${symbolOrFile}`,
+        hops: 2,
+        impacted_repos: ["core-microservices", "world-3d-server", "shared-sdk"],
+      };
+    },
+    async traceCallChain() {
+      return { chain: [] };
+    },
+    async findSymbolReferences() {
+      return { references: [] };
+    },
+    async searchSymbols() {
+      return { matches: [] };
+    },
+    async exportTaskHubArchitectureGraph() {
+      return { schema_version: "2.0.0" };
+    },
+  };
+
+  const env = {
+    MCP_DEV_TOKEN: "secret_dev_gate_token",
+    CODE_GRAPH: mockCodeGraph,
+  };
+
+  const unauth = await worker.fetch(
+    new Request("https://mcp.metarang.com/mcp/dev", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 10, method: "tools/list" }),
+    }),
+    env
+  );
+  assert.equal(unauth.status, 401);
+
+  const blastRes = await worker.fetch(
+    new Request("https://mcp.metarang.com/mcp/dev", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Bearer secret_dev_gate_token",
+        "X-MetaRang-Citizen-ID": "HM-2000001",
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 11,
+        method: "tools/call",
+        params: {
+          name: "dev_get_blast_radius",
+          arguments: { repo: "shared-contracts", symbol_or_file: "auth_bridge.proto", max_hops: 2 },
+        },
+      }),
+    }),
+    env
+  );
+  assert.equal(blastRes.status, 200);
+  const blastJson = await blastRes.json();
+  const parsed = JSON.parse(blastJson.result.content[0].text);
+  assert.ok(parsed.impacted_repos.includes("core-microservices"));
+});
