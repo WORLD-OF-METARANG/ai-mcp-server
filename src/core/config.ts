@@ -1,17 +1,31 @@
-import { z } from "zod";
+import type { Env } from "../types/env.js";
 
-const envSchema = z.object({
-  NODE_ENV: z.enum(["development", "production", "test"]).default("development"),
-  PORT: z.coerce.number().default(3000),
-  RATE_LIMIT_WINDOW_MS: z.coerce.number().default(60000),
-  RATE_LIMIT_MAX: z.coerce.number().default(60),
-  TIME_TUNNEL_ISSUER: z.string().url().default("https://accounts.irpsc.com"),
-  METARANG_WEB_URL: z.string().url().default("https://metarang.com"),
-  METARANG_API_URL: z.string().url().default("https://api.metarang.com"),
-  FAQHUB_URL: z.string().url().default("https://faqhub.ir"),
-  MAP_URL: z.string().url().default("https://map.metarang.com"),
-  MODEL3D_URL: z.string().url().default("https://model3d.ir"),
-  GITHUB_ORG: z.string().default("iranpsc"),
-});
+export interface ResolvedGatewayConfig {
+  organization: string;
+  serviceVersion: string;
+  timeTunnelIssuer: string;
+  metarangWebUrl: string;
+  metarangApiUrl: string;
+  faqhubUrl: string;
+  mapUrl: string;
+  model3dUrl: string;
+  publicCacheTtlSeconds: number;
+  publicRateLimitPerMin: number;
+  devRateLimitPerMin: number;
+}
 
-export const config = envSchema.parse(process.env);
+export function resolveConfig(env: Env = {}): ResolvedGatewayConfig {
+  return {
+    organization: env.ORGANIZATION ?? "WORLD-OF-METARANG",
+    serviceVersion: env.SERVICE_VERSION ?? "2.0.0",
+    timeTunnelIssuer: env.TIME_TUNNEL_ISSUER ?? "https://accounts.irpsc.com",
+    metarangWebUrl: env.METARANG_WEB_URL ?? "https://metarang.com",
+    metarangApiUrl: env.METARANG_API_URL ?? "https://api.metarang.com",
+    faqhubUrl: env.FAQHUB_URL ?? "https://faqhub.ir",
+    mapUrl: env.MAP_URL ?? "https://map.metarang.com",
+    model3dUrl: env.MODEL3D_URL ?? "https://model3d.ir",
+    publicCacheTtlSeconds: Math.max(15, Number(env.PUBLIC_CACHE_TTL_SECONDS ?? "300") || 300),
+    publicRateLimitPerMin: Math.max(10, Number(env.PUBLIC_RATE_LIMIT_PER_MIN ?? "240") || 240),
+    devRateLimitPerMin: Math.max(10, Number(env.DEV_RATE_LIMIT_PER_MIN ?? "120") || 120),
+  };
+}

@@ -1,0 +1,29 @@
+name = "metarang-ai-mcp-gateway"
+main = "src/index.ts"
+compatibility_date = "2025-12-01"
+workers_dev = true
+
+[vars]
+ORGANIZATION = "WORLD-OF-METARANG"
+SERVICE_VERSION = "2.0.0"
+TIME_TUNNEL_ISSUER = "https://accounts.irpsc.com"
+METARANG_WEB_URL = "https://metarang.com"
+METARANG_API_URL = "https://api.metarang.com"
+FAQHUB_URL = "https://faqhub.ir"
+MAP_URL = "https://map.metarang.com"
+MODEL3D_URL = "https://model3d.ir"
+PUBLIC_CACHE_TTL_SECONDS = "300"
+PUBLIC_RATE_LIMIT_PER_MIN = "240"
+DEV_RATE_LIMIT_PER_MIN = "120"
+
+# Private Cloudflare Service Binding to WORLD-OF-METARANG/code-graph (CodeGraphRPC)
+[[services]]
+binding = "CODE_GRAPH"
+service = "metarang-code-graph-gateway"
+entrypoint = "CodeGraphRPC"
+
+# Private Cloudflare Service Binding to WORLD-OF-METARANG/github-bale-router
+[[services]]
+binding = "BALE_ROUTER"
+service = "metarang-github-bale-router"
+entrypoint = "BaleRouterRPC"
