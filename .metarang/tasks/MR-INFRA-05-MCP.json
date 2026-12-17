@@ -1,0 +1,12 @@
+{
+  "task_uid": "MR-INFRA-05-MCP",
+  "hub_issue_number": 42,
+  "hub_issue_url": "https://github.com/WORLD-OF-METARANG/task-hub/issues/42",
+  "repo": "ai-mcp-server",
+  "branch": "task/MR-INFRA-05-MCP",
+  "target_directory": ".metarang/tasks/MR-INFRA-05-MCP",
+  "readme_path": ".metarang/tasks/MR-INFRA-05-MCP/README.md",
+  "readme_existed_before": false,
+  "readme_sha256": "5cdcc50347c40d6a7dc58291aeda2c839662ead980bc79d30341aa24524a68ac",
+  "provisioned_at": "2026-12-17T11:14:16Z"
+}
