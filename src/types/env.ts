@@ -3,27 +3,33 @@ export interface CodeGraphRPC {
     repo: string,
     symbolOrFile: string,
     maxHops?: number,
-    caller?: { sub: string; tier: "public" | "contributor" | "internal_agent" }
+    caller?: { sub?: string; subject?: string; tier: "public" | "contributor" | "internal_agent" | "internal" }
   ): Promise<unknown>;
   traceCallChain(
-    repo: string,
-    symbol: string,
-    direction?: "upstream" | "downstream",
+    symbolOrRepo: string,
+    symbolOrDepth?: string | number,
+    directionOrCaller?: unknown,
     maxHops?: number,
-    caller?: { sub: string; tier: "public" | "contributor" | "internal_agent" }
+    caller?: unknown
   ): Promise<unknown>;
   findSymbolReferences(
     symbol: string,
-    limit?: number,
-    caller?: { sub: string; tier: "public" | "contributor" | "internal_agent" }
+    limitOrCaller?: unknown,
+    caller?: unknown
   ): Promise<unknown>;
   searchSymbols(
     query: string,
     repo?: string,
-    limit?: number,
-    caller?: { sub: string; tier: "public" | "contributor" | "internal_agent" }
+    limitOrCaller?: unknown,
+    caller?: unknown
   ): Promise<unknown>;
-  exportTaskHubArchitectureGraph(): Promise<unknown>;
+  getRepoTopologyImpact?(
+    repo: string,
+    maxHops?: number,
+    caller?: unknown
+  ): Promise<unknown>;
+  exportTaskHubArchitectureGraph?(): Promise<unknown>;
+  exportArchitectureGraph?(format?: "json"): Promise<unknown>;
 }
 
 export interface BaleRouterRPC {
