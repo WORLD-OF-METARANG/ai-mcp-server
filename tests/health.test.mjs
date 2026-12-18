@@ -138,3 +138,106 @@ test("POST /mcp/dev enforces MCP_DEV_TOKEN and invokes private CodeGraphRPC Serv
   const parsed = JSON.parse(blastJson.result.content[0].text);
   assert.ok(parsed.impacted_repos.includes("core-microservices"));
 });
+
+test("Gemini CLI MCP tools (dev_analyze_task_spec, dev_inspect_shared_contract, dev_get_repo_topology_impact) & metarang://cli/gemini-config work seamlessly", async () => {
+  const env = {
+    MCP_DEV_TOKEN: "secret_dev_gate_token",
+    CODE_GRAPH: {
+      fetch: async () => new Response("ok"),
+      async getRepoTopologyImpact(repo, maxHops) {
+        return { ok: true, repo, maxHops, downstream_dependents: ["web-nextjs", "core-microservices"] };
+      },
+      async getBlastRadius(repo, sym) {
+        return { seed: `${repo}:${sym}` };
+      },
+    },
+  };
+
+  const sampleBody = [
+    '<!-- METARANG-HUB-META {"task_uid":"MR-INFRA-05-MCP","target_repo":"ai-mcp-server","tier":"L4-architect","depends_on":"NONE"} -->',
+    "- Implement Gemini CLI task analyzer",
+    "- Verify /mcp/dev bearer token enforcement",
+  ].join("\n");
+
+  const specRes = await worker.fetch(
+    new Request("https://mcp.metarang.com/mcp/dev", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Bearer secret_dev_gate_token",
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 101,
+        method: "tools/call",
+        params: {
+          name: "dev_analyze_task_spec",
+          arguments: { task_uid: "MR-INFRA-05-MCP", issue_body: sampleBody },
+        },
+      }),
+    }),
+    env
+  );
+  assert.equal(specRes.status, 200);
+  const specJson = await specRes.json();
+  const parsedSpec = JSON.parse(specJson.result.content[0].text);
+  assert.equal(parsedSpec.task_uid, "MR-INFRA-05-MCP");
+  assert.equal(parsedSpec.readyForExecution, true);
+  assert.equal(parsedSpec.extractedChecklistItems.length, 2);
+
+  const contractSummaryRes = await worker.fetch(
+    new Request("https://mcp.metarang.com/mcp/dev", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Bearer secret_dev_gate_token",
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 102,
+        method: "tools/call",
+        params: { name: "dev_inspect_shared_contract", arguments: { artifact_type: "summary" } },
+      }),
+    }),
+    env
+  );
+  const cJson = await contractSummaryRes.json();
+  const parsedContracts = JSON.parse(cJson.result.content[0].text);
+  assert.equal(parsedContracts.canonicalContractCount, 11);
+
+  const topoRes = await worker.fetch(
+    new Request("https://mcp.metarang.com/mcp/dev", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Bearer secret_dev_gate_token",
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 103,
+        method: "tools/call",
+        params: { name: "dev_get_repo_topology_impact", arguments: { repo: "shared-contracts", max_hops: 2 } },
+      }),
+    }),
+    env
+  );
+  const tJson = await topoRes.json();
+  const parsedTopo = JSON.parse(tJson.result.content[0].text);
+  assert.equal(parsedTopo.ok, true);
+
+  const cliCfgRes = await worker.fetch(
+    new Request("https://mcp.metarang.com/mcp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 104,
+        method: "resources/read",
+        params: { uri: "metarang://cli/gemini-config" },
+      }),
+    }),
+    {}
+  );
+  const cliCfgJson = await cliCfgRes.json();
+  assert.ok(cliCfgJson.result.contents[0].text.includes("metarang-dev"));
+});

@@ -166,6 +166,44 @@ export const DEV_MCP_TOOLS: McpToolDescriptor[] = [
       },
     },
   },
+  {
+    name: "dev_analyze_task_spec",
+    description: "Parse METARANG-HUB-META task specification, dependency readiness (depends_on), target/shared repos, and mandatory hard-gate checklists for Gemini CLI execution",
+    inputSchema: {
+      type: "object",
+      properties: {
+        task_uid: { type: "string", description: "Task-UID in WORLD-OF-METARANG/task-hub (e.g. MR-INFRA-05-MCP)" },
+        issue_body: { type: "string", description: "Optional raw GitHub Issue Markdown body to parse directly offline" },
+      },
+    },
+  },
+  {
+    name: "dev_inspect_shared_contract",
+    description: "Inspect canonical 11 Arbitrum One ABIs (SHA-256), 7-language i18n manifest, and OpenAPI 3.1 registry from WORLD-OF-METARANG/shared-contracts",
+    inputSchema: {
+      type: "object",
+      properties: {
+        artifact_type: {
+          type: "string",
+          enum: ["abis", "i18n", "openapi", "summary"],
+          default: "summary",
+        },
+        contract_name: { type: "string", description: "Optional Solidity contract name (e.g. PSCToken, LevelKeyNFT)" },
+      },
+    },
+  },
+  {
+    name: "dev_get_repo_topology_impact",
+    description: "Compute repository-level dependency impact & architecture graph via CodeGraphRPC for safe multi-repo PR planning in Gemini CLI",
+    inputSchema: {
+      type: "object",
+      required: ["repo"],
+      properties: {
+        repo: { type: "string", description: "Target repository slug among the 39 organization repos" },
+        max_hops: { type: "integer", minimum: 1, maximum: 4, default: 2 },
+      },
+    },
+  },
 ];
 
 function wrapTextResult(payload: unknown, meta?: Record<string, unknown>) {
@@ -395,6 +433,127 @@ export async function executeDevTool(
         ],
       };
       return wrapTextResult(payload, { plane: "dev", source: "dao-governance+executive-specs" });
+    }
+
+    case "dev_analyze_task_spec": {
+      const taskUid = String(args.task_uid ?? "").trim().toUpperCase();
+      const rawBody = typeof args.issue_body === "string" ? args.issue_body : "";
+
+      let meta: Record<string, unknown> = {};
+      const metaMatch = rawBody.match(/<!--\s*METARANG-HUB-META\s*(\{[\s\S]*?\})\s*-->/);
+      if (metaMatch && metaMatch[1]) {
+        try {
+          meta = JSON.parse(metaMatch[1]) as Record<string, unknown>;
+        } catch {
+          meta = { parseWarning: "Invalid JSON inside METARANG-HUB-META comment" };
+        }
+      }
+
+      const acceptanceItems = rawBody
+        .split("\n")
+        .filter((ln) => /^\s*[-*]\s+/.test(ln))
+        .map((ln) => ln.replace(/^\s*[-*]\s+/, "").trim());
+
+      let ledgerEntry: Record<string, unknown> | null = null;
+      let unmetDependencies: string[] = [];
+      if (taskUid && !rawBody) {
+        const ledgerUrl = `https://raw.githubusercontent.com/${cfg.organization}/task-hub/main/ledger/tasks-index.json`;
+        const ledger = (await fetchGitHubJson(ledgerUrl, env)) as { tasks?: Array<Record<string, unknown>> };
+        const tasks = ledger.tasks ?? [];
+        ledgerEntry = tasks.find((t) => String(t.task_uid ?? "").toUpperCase() === taskUid) ?? null;
+        const depsRaw = String(ledgerEntry?.depends_on ?? meta.depends_on ?? "NONE");
+        const depUids = depsRaw
+          .split(/[,;]+/)
+          .map((d) => d.trim().toUpperCase())
+          .filter((d) => d && d !== "NONE");
+        unmetDependencies = depUids.filter((du) => {
+          const found = tasks.find((t) => String(t.task_uid ?? "").toUpperCase() === du);
+          return !found || found.stage !== "completed";
+        });
+      } else if (meta.depends_on) {
+        const depsRaw = String(meta.depends_on);
+        unmetDependencies = depsRaw
+          .split(/[,;]+/)
+          .map((d) => d.trim().toUpperCase())
+          .filter((d) => d && d !== "NONE");
+      }
+
+      return wrapTextResult(
+        {
+          task_uid: taskUid || String(meta.task_uid ?? ""),
+          metadata: meta,
+          ledgerEntry,
+          unmetDependencies,
+          readyForExecution: unmetDependencies.length === 0,
+          extractedChecklistItems: acceptanceItems,
+          requiredHardGates: ["governance", "auto-ci", "security-gate", "ai-spec-gate"],
+          requiredDocArtifact: `docs/tasks/${taskUid || String(meta.task_uid ?? "TASK_UID")}/README.md`,
+        },
+        { plane: "dev", source: "task-hub-spec-analyzer" }
+      );
+    }
+
+    case "dev_inspect_shared_contract": {
+      const artifactType = String(args.artifact_type ?? "summary");
+      const contractName = typeof args.contract_name === "string" ? args.contract_name.trim() : "";
+      const baseRaw = `https://raw.githubusercontent.com/${cfg.organization}/shared-contracts/main`;
+
+      const { data } = await withEdgeCache(
+        env,
+        "dev:contracts",
+        { artifactType, contractName },
+        120,
+        async () => {
+          if (artifactType === "abis" && contractName) {
+            return fetchGitHubJson(`${baseRaw}/abis/${encodeURIComponent(contractName)}.abi.json`, env);
+          }
+          if (artifactType === "abis") {
+            return fetchGitHubJson(`${baseRaw}/abis/index.json`, env);
+          }
+          if (artifactType === "i18n") {
+            return fetchGitHubJson(`${baseRaw}/i18n/locales-manifest.json`, env);
+          }
+          if (artifactType === "openapi") {
+            return fetchGitHubJson(`${baseRaw}/openapi/registry-openapi-3.1.json`, env);
+          }
+          return {
+            repository: `https://github.com/${cfg.organization}/shared-contracts`,
+            sdkPackage: "@world-of-metarang/shared-sdk",
+            abiManifestUrl: `${baseRaw}/abis/index.json`,
+            i18nManifestUrl: `${baseRaw}/i18n/locales-manifest.json`,
+            openApiRegistryUrl: `${baseRaw}/openapi/registry-openapi-3.1.json`,
+            canonicalContractCount: 11,
+            canonicalLocales: ["fa", "en", "ar", "ru", "zh", "tr", "ja"],
+          };
+        }
+      );
+      return wrapTextResult(data, { plane: "dev", source: "shared-contracts" });
+    }
+
+    case "dev_get_repo_topology_impact": {
+      const repo = String(args.repo ?? "").trim();
+      const maxHops = Number(args.max_hops ?? 2);
+      if (!env.CODE_GRAPH) {
+        return wrapTextResult({
+          status: "service_binding_offline_preview",
+          binding: "CODE_GRAPH (CodeGraphRPC)",
+          repo,
+          maxHops,
+        });
+      }
+      if (typeof env.CODE_GRAPH.getRepoTopologyImpact === "function") {
+        const impact = await env.CODE_GRAPH.getRepoTopologyImpact(repo, maxHops, {
+          subject: caller.sub,
+          sub: caller.sub,
+          tier: caller.tier,
+        });
+        return wrapTextResult(impact, { plane: "dev", source: "CodeGraphRPC" });
+      }
+      const fallback = await env.CODE_GRAPH.getBlastRadius(repo, "metarang.dna.json", maxHops, {
+        sub: caller.sub,
+        tier: caller.tier,
+      });
+      return wrapTextResult(fallback, { plane: "dev", source: "CodeGraphRPC" });
     }
 
     default:
