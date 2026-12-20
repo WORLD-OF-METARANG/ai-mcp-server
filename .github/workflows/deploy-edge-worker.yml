@@ -3,6 +3,11 @@ name: Deploy Cloudflare Edge Dual-MCP Gateway
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - "README.md"
+      - "GEMINI.md"
+      - "AGENTS.md"
+      - "docs/**"
   workflow_dispatch:
 
 permissions:

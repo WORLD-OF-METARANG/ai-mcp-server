@@ -17,10 +17,12 @@ PUBLIC_RATE_LIMIT_PER_MIN = "240"
 DEV_RATE_LIMIT_PER_MIN = "120"
 
 # Private Cloudflare Service Binding to WORLD-OF-METARANG/code-graph (CodeGraphRPC)
-[[services]]
-binding = "CODE_GRAPH"
-service = "metarang-code-graph-gateway"
-entrypoint = "CodeGraphRPC"
+# Deferred until WORLD-OF-METARANG/code-graph (worker name: metarang-code-graph) completes D1/KV provisioning.
+# ai-mcp-server gracefully degrades with status=degraded_binding_unavailable when CODE_GRAPH is unbound.
+# [[services]]
+# binding = "CODE_GRAPH"
+# service = "metarang-code-graph"
+# entrypoint = "CodeGraphRPC"
 
 # Private Cloudflare Service Binding to WORLD-OF-METARANG/github-bale-router
 [[services]]

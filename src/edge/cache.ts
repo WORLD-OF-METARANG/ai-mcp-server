@@ -66,7 +66,7 @@ export async function withEdgeCache<T>(
     await cfCaches.default.put(syntheticUrl, respToCache);
   }
 
-  if (env.MCP_EDGE_CACHE) {
+  if (env.MCP_EDGE_CACHE && env.ENABLE_KV_CACHE === "true") {
     await env.MCP_EDGE_CACHE.put(`${namespace}:${hash}`, serialized, { expirationTtl: ttlSeconds });
   }
 
