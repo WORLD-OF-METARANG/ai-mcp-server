@@ -54,6 +54,7 @@ export interface Env {
   DEV_RATE_LIMIT_PER_MIN?: string;
   MCP_DEV_TOKEN?: string;
   GITHUB_READ_TOKEN?: string;
+  ENABLE_KV_CACHE?: string;
   MCP_EDGE_CACHE?: KVNamespace;
   CODE_GRAPH?: Fetcher & CodeGraphRPC;
   BALE_ROUTER?: Fetcher & BaleRouterRPC;

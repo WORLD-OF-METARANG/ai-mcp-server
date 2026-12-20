@@ -241,3 +241,27 @@ test("Gemini CLI MCP tools (dev_analyze_task_spec, dev_inspect_shared_contract, 
   const cliCfgJson = await cliCfgRes.json();
   assert.ok(cliCfgJson.result.contents[0].text.includes("metarang-dev"));
 });
+
+test("Edge cache performs 0 MCP_EDGE_CACHE.put writes by default unless ENABLE_KV_CACHE=true (MR-KV-SHIELD-01)", async () => {
+  let kvPuts = 0;
+  const mockKv = {
+    async get() { return null; },
+    async put() { kvPuts += 1; },
+  };
+  const res = await worker.fetch(
+    new Request("https://mcp.metarang.com/mcp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 201,
+        method: "tools/call",
+        params: { name: "get_tokenomics_info", arguments: { section: "PSD" } },
+      }),
+    }),
+    { MCP_EDGE_CACHE: mockKv }
+  );
+  assert.equal(res.status, 200);
+  assert.equal(kvPuts, 0);
+});
+
