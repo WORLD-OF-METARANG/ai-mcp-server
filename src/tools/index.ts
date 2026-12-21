@@ -199,8 +199,24 @@ export const DEV_MCP_TOOLS: McpToolDescriptor[] = [
       type: "object",
       required: ["repo"],
       properties: {
-        repo: { type: "string", description: "Target repository slug among the 39 organization repos" },
+        repo: { type: "string", description: "Target repository slug among the 41 organization repos" },
         max_hops: { type: "integer", minimum: 1, maximum: 4, default: 2 },
+      },
+    },
+  },
+  {
+    name: "mfl_synthesize_iot_device_tool",
+    description: "Synthesize REPO-041 (WORLD-OF-METARANG/multiverse-foundation) MFL 4-tier IoT/Multiverse device bindings (Tier 1 zero-malloc C99 MCU, Tier 2 OpenWrt ring-buffer, Tier 3 Wasm/TS downgrade, Tier 4 Unity 6 C#/MCP)",
+    inputSchema: {
+      type: "object",
+      required: ["world_name", "device_profile"],
+      properties: {
+        world_name: { type: "string", description: "MFL world identifier (e.g. zero_gravity_station)" },
+        device_profile: {
+          type: "string",
+          enum: ["tier1-mcu-c99", "tier2-gateway-edge", "tier3-web-wasm-ts", "tier4-spatial-unity-mcp"],
+        },
+        target_mcu: { type: "string", default: "esp32", description: "Optional Tier-1 MCU target (avr, stm32, esp8266, esp32, nrf52)" },
       },
     },
   },
@@ -554,6 +570,59 @@ export async function executeDevTool(
         tier: caller.tier,
       });
       return wrapTextResult(fallback, { plane: "dev", source: "CodeGraphRPC" });
+    }
+
+    case "mfl_synthesize_iot_device_tool": {
+      const worldName = String(args.world_name ?? "zero_gravity_station").replace(/[^a-zA-Z0-9_-]/g, "_");
+      const profile = String(args.device_profile ?? "tier1-mcu-c99");
+      const targetMcu = String(args.target_mcu ?? "esp32").replace(/[^a-zA-Z0-9_-]/g, "");
+      const profiles: Record<string, { tier: number; language: string; transports: string[]; artifact: string; guarantee: string }> = {
+        "tier1-mcu-c99": {
+          tier: 1,
+          language: "C99",
+          transports: ["UART", "CoAP", "MQTT-SN", "BLE"],
+          artifact: `mfl_agent_${worldName}.h`,
+          guarantee: `Zero-malloc single-header C99 agent (${targetMcu}) with MFL1+CRC16 binary framing`,
+        },
+        "tier2-gateway-edge": {
+          tier: 2,
+          language: "C99+POSIX",
+          transports: ["CoAP", "MQTT-SN", "TCP", "HTTP/1.1"],
+          artifact: `mfl_gateway_bridge_${worldName}.c`,
+          guarantee: "256-frame offline store-and-forward ring-buffer bridge (ARMv6/v7, MIPS, OpenWrt)",
+        },
+        "tier3-web-wasm-ts": {
+          tier: 3,
+          language: "TypeScript/Wasm",
+          transports: ["HTTP/3", "WebSocket", "HTTP/1.1"],
+          artifact: `mflClient_${worldName}.ts`,
+          guarantee: "Automatic protocol downgrade negotiation HTTP/3 -> WebSocket -> HTTP/1.1",
+        },
+        "tier4-spatial-unity-mcp": {
+          tier: 4,
+          language: "C#+MCP-JSON",
+          transports: ["QUIC", "HTTP/3", "WebSocket", "JSON-RPC-MCP"],
+          artifact: `Mfl${worldName}Client.cs`,
+          guarantee: "Strongly typed Unity 6 C# / Quest 3 bindings + MCP JSON-RPC tool definitions",
+        },
+      };
+      const spec = profiles[profile];
+      if (!spec) {
+        throw new Error(`Unsupported MFL device_profile: ${profile}`);
+      }
+      return wrapTextResult(
+        {
+          repo_id: "REPO-041",
+          repository: "WORLD-OF-METARANG/multiverse-foundation",
+          license: "AGPL-3.0-only",
+          world_name: worldName,
+          device_profile: profile,
+          target_mcu: targetMcu,
+          ...spec,
+          cli_command: `PYTHONPATH=src python3 -m mflc synthesize examples/${worldName}.mfl --device-profile ${profile}`,
+        },
+        { plane: "dev", source: "REPO-041:multiverse-foundation" }
+      );
     }
 
     default:

@@ -265,3 +265,52 @@ test("Edge cache performs 0 MCP_EDGE_CACHE.put writes by default unless ENABLE_K
   assert.equal(kvPuts, 0);
 });
 
+
+test("REPO-041: /mcp/dev exposes mfl_synthesize_iot_device_tool and /mcp exposes metarang://mfl/repo-041-manifest", async () => {
+  const resRead = await worker.fetch(
+    new Request("https://mcp.metarang.com/mcp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 41,
+        method: "resources/read",
+        params: { uri: "metarang://mfl/repo-041-manifest" },
+      }),
+    }),
+    {}
+  );
+  assert.equal(resRead.status, 200);
+  const resJson = await resRead.json();
+  const manifest = JSON.parse(resJson.result.contents[0].text);
+  assert.equal(manifest.repo_id, "REPO-041");
+  assert.equal(manifest.license, "AGPL-3.0-only");
+  assert.equal(manifest.total_org_repositories, 41);
+
+  const toolCall = await worker.fetch(
+    new Request("https://mcp.metarang.com/mcp/dev", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Bearer test-dev-token",
+        "X-MetaRang-Citizen-ID": "HM-2000001",
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 42,
+        method: "tools/call",
+        params: {
+          name: "mfl_synthesize_iot_device_tool",
+          arguments: { world_name: "zero_gravity_station", device_profile: "tier1-mcu-c99", target_mcu: "esp32" },
+        },
+      }),
+    }),
+    { MCP_DEV_TOKEN: "test-dev-token" }
+  );
+  assert.equal(toolCall.status, 200);
+  const toolJson = await toolCall.json();
+  const out = JSON.parse(toolJson.result.content[0].text);
+  assert.equal(out.repo_id, "REPO-041");
+  assert.equal(out.tier, 1);
+  assert.equal(out.artifact, "mfl_agent_zero_gravity_station.h");
+});
