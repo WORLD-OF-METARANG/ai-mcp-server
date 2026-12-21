@@ -220,6 +220,27 @@ export const DEV_MCP_TOOLS: McpToolDescriptor[] = [
       },
     },
   },
+  {
+    name: "metarang_get_live_governance_context",
+    description: "Self-discovering Preflight Context Engine: dynamically extracts live Living Governance Constitution laws, target repo patterns/DNA, upstream/downstream contract peers, active TH-04 leases, forensic dossiers, and core-algorithms entries directly from WORLD-OF-METARANG repositories",
+    inputSchema: {
+      type: "object",
+      properties: {
+        repos: {
+          type: "array",
+          items: { type: "string" },
+          description: "Target repository slugs (e.g. ['core-microservices', 'web-nextjs'])",
+        },
+        repo: {
+          type: "string",
+          description: "Optional single or comma-separated repository slug(s)",
+        },
+        include_laws: { type: "boolean", default: true },
+        include_algorithms: { type: "boolean", default: true },
+        include_leases: { type: "boolean", default: true },
+      },
+    },
+  },
 ];
 
 function wrapTextResult(payload: unknown, meta?: Record<string, unknown>) {
@@ -623,6 +644,192 @@ export async function executeDevTool(
         },
         { plane: "dev", source: "REPO-041:multiverse-foundation" }
       );
+    }
+
+    case "metarang_get_live_governance_context": {
+      const rawRepos: string[] = [];
+      if (Array.isArray(args.repos)) {
+        for (const r of args.repos) {
+          const slug = String(r ?? "").trim();
+          if (slug) rawRepos.push(slug);
+        }
+      }
+      if (typeof args.repo === "string" && args.repo.trim()) {
+        for (const part of args.repo.split(",")) {
+          const slug = part.trim();
+          if (slug) rawRepos.push(slug);
+        }
+      }
+      const targetRepos = [...new Set(rawRepos.map((s) => s.replace(/[^a-zA-Z0-9._-]/g, "")).filter(Boolean))].slice(0, 12);
+      const includeLaws = args.include_laws !== false;
+      const includeAlgorithms = args.include_algorithms !== false;
+      const includeLeases = args.include_leases !== false;
+
+      const safeFetchJson = async (url: string): Promise<Record<string, unknown> | null> => {
+        try {
+          const res = await fetchGitHubJson(url, env);
+          return res && typeof res === "object" ? (res as Record<string, unknown>) : null;
+        } catch {
+          return null;
+        }
+      };
+
+      const safeFetchArray = async (url: string): Promise<unknown[]> => {
+        try {
+          const res = await fetchGitHubJson(url, env);
+          return Array.isArray(res) ? res : [];
+        } catch {
+          return [];
+        }
+      };
+
+      const { data, cacheHit } = await withEdgeCache(
+        env,
+        "dev:live-gov-ctx",
+        { targetRepos, includeLaws, includeAlgorithms, includeLeases },
+        120,
+        async () => {
+          const [constitution, repoRegistry, topologyEdges, dossierIndex, algoRegistry] = await Promise.all([
+            safeFetchJson("https://raw.githubusercontent.com/WORLD-OF-METARANG/executive-specs/main/constitution/governance-constitution.json"),
+            safeFetchJson("https://raw.githubusercontent.com/WORLD-OF-METARANG/task-hub/main/schema/repo-registry.json"),
+            safeFetchJson("https://raw.githubusercontent.com/WORLD-OF-METARANG/repo-topology/main/topology/edges.json"),
+            safeFetchJson("https://raw.githubusercontent.com/WORLD-OF-METARANG/audit-engine/main/catalog/dossier-url-index.json"),
+            includeAlgorithms
+              ? safeFetchJson("https://raw.githubusercontent.com/WORLD-OF-METARANG/core-algorithms/main/catalog/algorithms-registry.json")
+              : Promise.resolve(null),
+          ]);
+
+          const registryList = Array.isArray(repoRegistry?.repositories)
+            ? (repoRegistry.repositories as Array<Record<string, unknown>>)
+            : [];
+          const edgesList = Array.isArray(topologyEdges?.edges)
+            ? (topologyEdges.edges as Array<Record<string, unknown>>)
+            : [];
+          const dossierMap =
+            dossierIndex?.repositories && typeof dossierIndex.repositories === "object"
+              ? (dossierIndex.repositories as Record<string, Record<string, unknown>>)
+              : {};
+          const algoList = Array.isArray(algoRegistry?.algorithms)
+            ? (algoRegistry.algorithms as Array<Record<string, unknown>>)
+            : [];
+
+          const repoBriefs = await Promise.all(
+            targetRepos.map(async (slug) => {
+              const regMeta =
+                registryList.find(
+                  (r) => String(r.name ?? r.repo_slug ?? "").toLowerCase() === slug.toLowerCase()
+                ) ?? null;
+
+              const [dna, openPrs] = await Promise.all([
+                safeFetchJson(`https://raw.githubusercontent.com/WORLD-OF-METARANG/${slug}/main/metarang.dna.json`),
+                includeLeases
+                  ? safeFetchArray(`https://api.github.com/repos/WORLD-OF-METARANG/${slug}/pulls?state=open&per_page=10`)
+                  : Promise.resolve([]),
+              ]);
+
+              const upstreamProviders = [
+                ...new Set(
+                  edgesList
+                    .filter((e) => String(e.from ?? e.source ?? "").toLowerCase() === slug.toLowerCase())
+                    .map((e) => String(e.to ?? e.target ?? ""))
+                    .filter(Boolean)
+                ),
+              ].sort();
+              const downstreamConsumers = [
+                ...new Set(
+                  edgesList
+                    .filter((e) => String(e.to ?? e.target ?? "").toLowerCase() === slug.toLowerCase())
+                    .map((e) => String(e.from ?? e.source ?? ""))
+                    .filter(Boolean)
+                ),
+              ].sort();
+
+              const registeredAlgorithms = algoList
+                .filter((a) => String(a.source_repo ?? "").toLowerCase() === slug.toLowerCase())
+                .map((a) => ({
+                  algo_id: a.algo_id,
+                  category: a.category,
+                  title_en: a.title_en,
+                  file_path: a.file_path,
+                  permalink: a.permalink,
+                  invariant_locked: Boolean(a.invariant_locked),
+                  test_coverage_status: a.test_coverage_status,
+                }));
+
+              const activeTh04Leases = (openPrs as Array<Record<string, unknown>>).map((pr) => ({
+                pr_number: pr.number,
+                title: pr.title,
+                author: (pr.user as Record<string, unknown> | undefined)?.login ?? "unknown",
+                head_ref: (pr.head as Record<string, unknown> | undefined)?.ref ?? "",
+                html_url: pr.html_url,
+              }));
+
+              const dossier = dossierMap[slug] ?? null;
+
+              return {
+                repo_slug: slug,
+                science_branch: regMeta?.science_branch ?? null,
+                layer: regMeta?.layer ?? null,
+                ci_profile: regMeta?.ci_profile ?? null,
+                detected_stack: regMeta?.detected_stack ?? null,
+                governance_mode: regMeta?.governance_mode ?? "single-point-of-entry",
+                dna_present: Boolean(dna),
+                dna_summary: dna
+                  ? {
+                      criticality_tier: dna.criticality_tier ?? null,
+                      deployment_plane: dna.deployment_plane ?? null,
+                      atomic_lock_peers: dna.atomic_lock_peers ?? [],
+                    }
+                  : null,
+                upstream_providers: upstreamProviders,
+                downstream_consumers: downstreamConsumers,
+                forensic_dossier: dossier
+                  ? {
+                      dossier_url: dossier.dossier_url,
+                      technical_analysis_url: dossier.technical_analysis_url,
+                      dossier_sha256: dossier.dossier_sha256,
+                    }
+                  : null,
+                registered_algorithms: registeredAlgorithms,
+                active_th04_open_prs: activeTh04Leases,
+                mandatory_ci_gates: [
+                  "governance",
+                  "auto-ci",
+                  "security-gate (security-summary-gate)",
+                  "arbitration-gate (TH-04, CG-ALGO-01, arbiter:consumer:<repo>)",
+                  "ai-spec-gate",
+                ],
+              };
+            })
+          );
+
+          const laws = Array.isArray(constitution?.laws)
+            ? (constitution.laws as Array<Record<string, unknown>>).map((l) => ({
+                law_id: l.law_id,
+                title_en: l.title_en,
+                severity: l.severity,
+                enforced_rule_codes: l.enforced_rule_codes,
+              }))
+            : [];
+
+          const arbiterRuleCodes = Array.isArray(constitution?.arbiter_rule_registry)
+            ? (constitution.arbiter_rule_registry as Array<Record<string, unknown>>).map((r) => r.rule_code)
+            : [];
+
+          return {
+            organization: "WORLD-OF-METARANG",
+            caller: caller.sub,
+            constitution_version: constitution?.constitution_version ?? "2.0.0",
+            constitution_url: "https://github.com/WORLD-OF-METARANG/executive-specs/blob/main/constitution/governance-constitution.json",
+            active_repository_count: registryList.length,
+            ...(includeLaws ? { laws, arbiter_rule_codes: arbiterRuleCodes } : {}),
+            repositories: repoBriefs,
+            preflight_cli: `python3 task-hub/scripts/metarang_preflight.py --repos ${targetRepos.join(",") || "<slug>"}`,
+          };
+        }
+      );
+
+      return wrapTextResult(data, { plane: "dev", source: "live-governance-context", cacheHit });
     }
 
     default:

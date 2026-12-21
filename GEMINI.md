@@ -3,6 +3,12 @@
 > **Audit Baseline:** `AUDIT-v2026.12.19-R3` · **Baseline SHA:** `bf4e5852bec5d7e04da860f152ba90aa9a71b286`  
 > **4D Taxonomy:** `REPO-038` · `ai-mcp-graph` · `Edge-Worker` · `Tier-1-Mission-Critical` · Readiness `93%`
 
+## 0. Autonomous Preflight Bootloader (Self-Discovering Governance Context)
+Before designing, editing, or opening Pull Requests in any `WORLD-OF-METARANG` repository, autonomous AI agents (Antigravity / Gemini CLI) MUST extract live governance laws, contract boundaries, active `TH-04` leases, forensic dossiers, and registered algorithms directly from the repositories instead of relying on static prompt memory:
+- **Local CLI Preflight:** `python3 ../task-hub/scripts/metarang_preflight.py --repos ai-mcp-server`
+- **Edge MCP Tool (`/mcp/dev`):** `metarang_get_live_governance_context({ "repos": ["ai-mcp-server"] })`
+- **Living Constitution:** `WORLD-OF-METARANG/executive-specs/constitution/governance-constitution.json`
+
 ## 1. Repository Role, Stack & Cross-Repo Topology
 - **Repository:** `WORLD-OF-METARANG/ai-mcp-server` (`REPO-038`)
 - **Primary Stack:** TypeScript (Cloudflare Workers ESM), Node.js ESM (`.ts(10), .md(6), .json(5), .yml(2), .mjs(2), .sh(1)`)
