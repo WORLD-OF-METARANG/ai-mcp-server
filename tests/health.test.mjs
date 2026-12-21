@@ -314,3 +314,112 @@ test("REPO-041: /mcp/dev exposes mfl_synthesize_iot_device_tool and /mcp exposes
   assert.equal(out.tier, 1);
   assert.equal(out.artifact, "mfl_agent_zero_gravity_station.h");
 });
+
+test("Stage 2: /mcp/dev exposes metarang_get_live_governance_context with dynamic constitution, topology, dossier & algorithms", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.includes("governance-constitution.json")) {
+      return new Response(
+        JSON.stringify({
+          constitution_version: "2.0.0",
+          laws: [{ law_id: "GOV-ISSUE-01", title_en: "Pre-Push Task-Hub Issue", severity: "CONSTITUTIONAL", enforced_rule_codes: ["TH-01"] }],
+          arbiter_rule_registry: [{ rule_code: "TH-01" }, { rule_code: "CG-ALGO-01" }],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    }
+    if (u.includes("repo-registry.json")) {
+      return new Response(
+        JSON.stringify({
+          repositories: [
+            { name: "core-microservices", science_branch: "backend-microservices", layer: "core", ci_profile: "go-1.24" },
+            { name: "web-nextjs", science_branch: "frontend-engineering", layer: "portal", ci_profile: "node-22-nextjs" },
+          ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    }
+    if (u.includes("edges.json")) {
+      return new Response(
+        JSON.stringify({
+          edges: [{ from: "web-nextjs", to: "core-microservices" }],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    }
+    if (u.includes("dossier-url-index.json")) {
+      return new Response(
+        JSON.stringify({
+          repositories: {
+            "core-microservices": {
+              dossier_url: "https://github.com/WORLD-OF-METARANG/audit-engine/blob/main/catalog/backend-microservices/core-microservices/FORENSIC_DOSSIER.md",
+              technical_analysis_url: "https://github.com/WORLD-OF-METARANG/audit-engine/blob/main/catalog/backend-microservices/core-microservices/technical-analysis.json",
+              dossier_sha256: "a".repeat(64),
+            },
+          },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    }
+    if (u.includes("algorithms-registry.json")) {
+      return new Response(
+        JSON.stringify({
+          algorithms: [
+            {
+              algo_id: "ALG-TOK-06",
+              category: "tokenomics-and-defi",
+              title_en: "VOD Sovereign Land Feature Pricing",
+              source_repo: "core-microservices",
+              file_path: "services/features-service/internal/service/feature_pricing_service.go",
+              permalink: "https://github.com/WORLD-OF-METARANG/core-microservices/blob/main/services/features-service/internal/service/feature_pricing_service.go#L44-L110",
+              invariant_locked: true,
+              test_coverage_status: "covered",
+            },
+          ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    }
+    if (u.includes("/pulls?state=open")) {
+      return new Response(JSON.stringify([]), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    return new Response(JSON.stringify({}), { status: 404 });
+  };
+
+  try {
+    const res = await worker.fetch(
+      new Request("https://mcp.metarang.com/mcp/dev", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer test-dev-token",
+          "X-MetaRang-Citizen-ID": "HM-2000001",
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 200,
+          method: "tools/call",
+          params: {
+            name: "metarang_get_live_governance_context",
+            arguments: { repos: ["core-microservices", "web-nextjs"] },
+          },
+        }),
+      }),
+      { MCP_DEV_TOKEN: "test-dev-token" }
+    );
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    const ctx = JSON.parse(body.result.content[0].text);
+    assert.equal(ctx.constitution_version, "2.0.0");
+    assert.equal(ctx.active_repository_count, 2);
+    assert.ok(ctx.arbiter_rule_codes.includes("CG-ALGO-01"));
+    assert.equal(ctx.repositories.length, 2);
+    const coreBrief = ctx.repositories.find((r) => r.repo_slug === "core-microservices");
+    assert.ok(coreBrief.downstream_consumers.includes("web-nextjs"));
+    assert.equal(coreBrief.registered_algorithms[0].algo_id, "ALG-TOK-06");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
