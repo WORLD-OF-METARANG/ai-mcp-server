@@ -24,6 +24,12 @@ export const PUBLIC_RESOURCES: McpResourceDescriptor[] = [
     description: "Standard Gemini CLI (.gemini/settings.json) configuration for WORLD-OF-METARANG /mcp and /mcp/dev endpoints",
     mimeType: "application/json",
   },
+  {
+    uri: "metarang://mfl/repo-041-manifest",
+    name: "metarang-mfl-repo-041-manifest",
+    description: "REPO-041 (WORLD-OF-METARANG/multiverse-foundation) MFL <1,000 LOC micro-compiler & 4-tier IoT device synthesizer discovery manifest",
+    mimeType: "application/json",
+  },
 ];
 
 export function readMcpResource(uri: string) {
@@ -33,7 +39,7 @@ export function readMcpResource(uri: string) {
         {
           uri,
           mimeType: "text/markdown",
-          text: "# Metaverse Rang (MetaRang)\n\nOfficial browser-first 3D digital world localized in 7 languages (fa, en, ar, zh, ja, ru, tr). Explore at https://metarang.com and https://github.com/WORLD-OF-METARANG.",
+          text: "# Metaverse Rang (MetaRang)\n\nOfficial browser-first 3D digital world localized in 7 languages (fa, en, ar, zh, ja, ru, tr) across 41 open-source repositories. Explore at https://metarang.com and https://github.com/WORLD-OF-METARANG.",
         },
       ],
     };
@@ -81,6 +87,35 @@ export function readMcpResource(uri: string) {
                   httpUrl: "https://mcp.metarang.com/mcp",
                 },
               },
+            },
+            null,
+            2
+          ),
+        },
+      ],
+    };
+  }
+  if (uri === "metarang://mfl/repo-041-manifest") {
+    return {
+      contents: [
+        {
+          uri,
+          mimeType: "application/json",
+          text: JSON.stringify(
+            {
+              repo_id: "REPO-041",
+              repository: "WORLD-OF-METARANG/multiverse-foundation",
+              url: "https://github.com/WORLD-OF-METARANG/multiverse-foundation",
+              license: "AGPL-3.0-only",
+              mfl_core_loc_budget: 1000,
+              mfl_branch_url: "https://github.com/WORLD-OF-METARANG/multiverse-foundation/tree/MFL",
+              device_profiles: [
+                "tier1-mcu-c99",
+                "tier2-gateway-edge",
+                "tier3-web-wasm-ts",
+                "tier4-spatial-unity-mcp",
+              ],
+              total_org_repositories: 41,
             },
             null,
             2
