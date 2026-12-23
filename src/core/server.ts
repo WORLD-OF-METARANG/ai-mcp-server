@@ -28,12 +28,24 @@ function jsonResponse(body: unknown, status = 200, extraHeaders: Record<string, 
   });
 }
 
+/** Maximum number of JSON-RPC requests accepted in a single batch array (SEC-MCP-04). */
+export const MAX_RPC_BATCH_SIZE = 10;
+
+function unauthorizedResponse(reason: string | undefined, status = 401): Response {
+  return jsonResponse({ error: reason ?? "Unauthorized" }, status, {
+    "WWW-Authenticate": 'Bearer realm="metarang-mcp-dev"',
+  });
+}
+
 async function dispatchJsonRpc(
   rpc: JsonRpcRequest,
   plane: "public" | "dev",
   env: Env,
   caller: CallerContext
 ): Promise<JsonRpcResponse | null> {
+  if (rpc === null || typeof rpc !== "object" || typeof rpc.method !== "string") {
+    return { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid Request" } };
+  }
   const id = rpc.id ?? null;
 
   if (rpc.id === undefined && rpc.method.startsWith("notifications/")) {
@@ -89,6 +101,13 @@ async function dispatchJsonRpc(
         }
 
         const isPublicTool = PUBLIC_MCP_TOOLS.some((t) => t.name === toolName);
+        if (plane === "public" && !isPublicTool) {
+          return {
+            jsonrpc: "2.0",
+            id,
+            error: { code: -32601, message: `Unknown public tool: ${toolName}` },
+          };
+        }
         const result = isPublicTool
           ? await executePublicTool(toolName, toolArgs, env)
           : await executeDevTool(toolName, toolArgs, env, caller);
@@ -161,6 +180,12 @@ export async function handleEdgeRequest(request: Request, env: Env = {}): Promis
     const plane: "public" | "dev" = pathname === "/mcp/dev" ? "dev" : "public";
 
     if (request.method === "GET") {
+      if (plane === "dev") {
+        const getAuth = await verifyEdgeCaller(request, env, plane);
+        if (!getAuth.authorized) {
+          return unauthorizedResponse(getAuth.reason, getAuth.status);
+        }
+      }
       return jsonResponse({
         endpoint: pathname,
         plane,
@@ -185,7 +210,7 @@ export async function handleEdgeRequest(request: Request, env: Env = {}): Promis
 
     const auth = await verifyEdgeCaller(request, env, plane);
     if (!auth.authorized) {
-      return jsonResponse({ error: auth.reason ?? "Unauthorized" }, auth.status);
+      return unauthorizedResponse(auth.reason, auth.status);
     }
 
     let payload: unknown;
@@ -204,6 +229,28 @@ export async function handleEdgeRequest(request: Request, env: Env = {}): Promis
     };
 
     if (Array.isArray(payload)) {
+      // Reject oversized and empty batches before any dispatch (SEC-MCP-04).
+      if (payload.length > MAX_RPC_BATCH_SIZE) {
+        return jsonResponse(
+          {
+            jsonrpc: "2.0",
+            id: null,
+            error: {
+              code: -32600,
+              message: `Invalid Request: batch size exceeds MAX_RPC_BATCH_SIZE (${MAX_RPC_BATCH_SIZE})`,
+            },
+          },
+          413,
+          rateHeaders
+        );
+      }
+      if (payload.length === 0) {
+        return jsonResponse(
+          { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid Request: empty batch" } },
+          400,
+          rateHeaders
+        );
+      }
       const responses = (
         await Promise.all(
           payload.map((item) => dispatchJsonRpc(item as JsonRpcRequest, plane, env, auth.caller))

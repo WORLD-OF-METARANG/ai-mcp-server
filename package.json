@@ -16,7 +16,7 @@
     "typecheck": "tsc --noEmit",
     "build": "tsc -p tsconfig.json && node scripts/copy-data.mjs",
     "pretest": "npm run build",
-    "test": "node --test tests/health.test.mjs"
+    "test": "node --test tests/health.test.mjs tests/security-fail-closed.test.mjs"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20250214.0",
